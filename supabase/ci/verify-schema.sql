@@ -42,6 +42,19 @@ BEGIN
     RAISE EXCEPTION 'public.accounts is missing — migration 017 did not apply';
   END IF;
 
+  -- Campanhas (040): consentimento, registro de envios e a função que
+  -- conta o limite diário. O endpoint /api/campaigns/send-template não
+  -- funciona sem os três.
+  IF to_regclass('public.contact_consent_events') IS NULL THEN
+    RAISE EXCEPTION 'public.contact_consent_events is missing — migration 040 did not apply';
+  END IF;
+  IF to_regclass('public.campaign_sends') IS NULL THEN
+    RAISE EXCEPTION 'public.campaign_sends is missing — migration 040 did not apply';
+  END IF;
+  IF to_regproc('public.claim_campaign_send') IS NULL THEN
+    RAISE EXCEPTION 'public.claim_campaign_send() is missing — migration 040 did not apply';
+  END IF;
+
   RAISE NOTICE 'schema verification passed';
 END
 $$;

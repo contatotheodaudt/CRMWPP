@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
     }[],
     /** Error the next storage upload resolves with, if any. */
     storageUploadError: null as { message: string } | null,
+    /** Rows the opt-out hook wrote to contact_consent_events (migration 040). */
+    consentInserts: [] as Record<string, unknown>[],
   },
 }))
 
@@ -134,6 +136,14 @@ vi.mock('@supabase/supabase-js', () => ({
                     error: null,
                   }),
               }
+            },
+          }
+        case 'contact_consent_events':
+          // recordOptOutIfKeyword: insert(row)
+          return {
+            insert: (row: Record<string, unknown>) => {
+              h.state.consentInserts.push(row)
+              return Promise.resolve({ error: null })
             },
           }
         default:
@@ -260,6 +270,7 @@ beforeEach(() => {
   h.state.mirrorInboundMedia = true
   h.state.storageUploads = []
   h.state.storageUploadError = null
+  h.state.consentInserts = []
   mockGetMediaUrl.mockResolvedValue({
     url: 'https://lookaside.fbsbx.com/whatsapp/abc',
     mimeType: 'image/jpeg',
@@ -536,5 +547,39 @@ describe('inbound webhook: after() awaits automations (#368)', () => {
     // If the dispatches were fire-and-forget, completed would still be 0
     // here — the callback would have resolved before the timers fired.
     expect(h.state.automationCompleted).toBe(3)
+  })
+})
+
+describe('inbound webhook: opt-out de marketing por palavra-chave', () => {
+  it.each(['SAIR', 'parar', ' Cancelar. '])(
+    'registra o opt-out quando a mensagem é "%s"',
+    async (body) => {
+      await runWebhook({ ...TEXT_MESSAGE, text: { body } })
+
+      expect(h.state.consentInserts).toHaveLength(1)
+      expect(h.state.consentInserts[0]).toMatchObject({
+        account_id: 'acc-1',
+        contact_id: 'contact-1',
+        kind: 'marketing',
+        status: 'opt_out',
+        source: 'whatsapp_inbound',
+      })
+      // A mensagem continua seguindo o caminho normal do inbox.
+      expect(h.dispatchWebhookEvent).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('não registra nada para uma mensagem comum', async () => {
+    await runWebhook()
+
+    expect(h.state.consentInserts).toHaveLength(0)
+  })
+
+  it('não registra de novo quando a Meta reentrega a mesma mensagem', async () => {
+    h.state.messageUpsertResult = []
+
+    await runWebhook({ ...TEXT_MESSAGE, text: { body: 'SAIR' } })
+
+    expect(h.state.consentInserts).toHaveLength(0)
   })
 })

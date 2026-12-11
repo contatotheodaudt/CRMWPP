@@ -11,6 +11,7 @@ import { runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
+import { recordOptOutIfKeyword } from '@/lib/campaigns/consent'
 import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
@@ -738,6 +739,17 @@ async function processMessage(
     )
     return
   }
+
+  // Opt-out de marketing: quem responde SAIR, PARAR ou CANCELAR deixa de
+  // receber campanhas (migração 040). Fica depois da checagem de replay
+  // para não gravar o mesmo opt-out duas vezes. A mensagem continua
+  // seguindo o caminho normal (inbox, automações), então dá para
+  // responder com uma confirmação por automação de palavra-chave.
+  await recordOptOutIfKeyword(supabaseAdmin(), {
+    accountId,
+    contactId: contactRecord.id,
+    text: contentText ?? message.text?.body,
+  })
 
   // Update conversation. The unread bump is done DB-side (migration 037's
   // bump_conversation_on_inbound) rather than as a read-modify-write of the
